@@ -5,7 +5,8 @@ import { Mark } from "../components/Mark.tsx"
 import { Shell, useOpenSidebar } from "../components/Shell.tsx"
 import { DataNotice } from "../components/DataNotice.tsx"
 import { LessonView, blankQuiz } from "../components/LessonView.tsx"
-import { ApiError, generate } from "../lib/api.ts"
+import { ApiError, generate, LimitError } from "../lib/api.ts"
+import { usageCap, usageMessage } from "../lib/usage.ts"
 import { useStore } from "../lib/store.tsx"
 import { teachBody } from "../lib/teach.ts"
 import { id } from "../../shared/text.ts"
@@ -33,6 +34,8 @@ export function Chat() {
   const [analogyCount, setAnalogyCount] = useState(3)
   const [plainCount, setPlainCount] = useState(3)
   const [error, setError] = useState("")
+  const [, setUsageTick] = useState(0)
+  const cap = usageCap()
   const [, setPulse] = useState(0)
   const pending = inflight.has(chatId)
   const [anchorId, setAnchorId] = useState<string | null>(null)
@@ -67,17 +70,23 @@ export function Chat() {
   }, [anchorId])
 
   useEffect(() => {
-    if (!chat || !store.profile || !store.dataNoticeAcceptedAt) return
+    if (!cap) return
+    const timer = window.setInterval(() => setUsageTick((value) => value + 1), cap === "minute" ? 1000 : 30_000)
+    return () => window.clearInterval(timer)
+  }, [cap])
+
+  useEffect(() => {
+    if (!chat || !store.profile || !store.dataNoticeAcceptedAt || cap) return
     if (chat.messages.length !== 1 || chat.messages[0].role !== "user") return
     if (inflight.has(chat.id)) return
     setAnchorId(chat.messages[0].id)
     void send(chat, chat.messages[0].text)
-  }, [chat?.id, store.dataNoticeAcceptedAt])
+  }, [chat?.id, store.dataNoticeAcceptedAt, cap])
 
   if (!store.profile) return <Navigate to="/onboarding" replace />
 
   async function send(current: ChatRecord, text: string) {
-    if (!store.profile || !store.dataNoticeAcceptedAt || inflight.has(current.id)) return
+    if (!store.profile || !store.dataNoticeAcceptedAt || inflight.has(current.id) || usageCap()) return
     inflight.add(current.id)
     notify()
     setError("")
@@ -106,14 +115,15 @@ export function Chat() {
         setAnchorId(lessonId)
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The lesson failed.")
+      if (!(err instanceof LimitError)) setError(err instanceof ApiError ? err.message : "The lesson failed.")
     } finally {
       finish(current.id)
+      setUsageTick((value) => value + 1)
     }
   }
 
   function submit() {
-    if (!chat || pending) return
+    if (!chat || pending || cap) return
     const text = draft.trim()
     if (!text) return
     const message = { id: id(), role: "user" as const, text, createdAt: new Date().toISOString() }
@@ -205,19 +215,20 @@ export function Chat() {
             ))}
             {pending && <p className="status">Writing the lesson</p>}
             {error && (
-              <p className="error" role="alert">
-                {error}{" "}
+              <div className="error" role="alert">
+                <p>{error}</p>
                 <button
                   type="button"
-                  className="text-btn"
+                  className="text-btn error-retry"
                   onClick={() => {
+                    if (cap) return
                     const last = [...(chat?.messages ?? [])].reverse().find((message) => message.role === "user")
                     if (chat && last && last.role === "user") void send(chat, last.text)
                   }}
                 >
                   Try again
                 </button>
-              </p>
+              </div>
             )}
           </div>
         </div>
@@ -234,13 +245,14 @@ export function Chat() {
               submit()
             }}
           >
+            {cap && <p className="limit-banner" role="status">{usageMessage(cap)}</p>}
             <div className="composer">
               <textarea
                 aria-label="Message"
                 rows={1}
                 placeholder="Ask a question, or ask for another analogy"
                 value={draft}
-                disabled={!chat}
+                disabled={!chat || !!cap}
                 onChange={(event) => {
                   setDraft(event.target.value)
                   const el = event.target
@@ -259,7 +271,7 @@ export function Chat() {
                   <CountField label="Plain" value={plainCount} onChange={setPlainCount} />
                   <CountField label="Analogy" value={analogyCount} onChange={setAnalogyCount} />
                 </div>
-                <button type="submit" className="send" aria-label="Send" disabled={!chat || pending || !draft.trim()}>
+                <button type="submit" className="send" aria-label="Send" disabled={!chat || pending || !!cap || !draft.trim()}>
                   <ArrowUp size={16} strokeWidth={1.5} />
                 </button>
               </div>
