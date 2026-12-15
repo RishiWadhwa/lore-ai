@@ -38,7 +38,7 @@ Open http://localhost:5173. Set up a profile before asking anything. Learn opens
 
 ## Deploy
 
-`vercel.json` serves the app and `api/generate.ts`. Set `GEMINI_API_KEY` in the host’s environment, not in the repo. Lesson calls can take half a minute. A hobby timeout shorter than that will cut them off, so the local dev server is the reliable demo.
+`vercel.json` serves the app. The build bundles `server/http.ts` into `api/generate.mjs`, which is the function Vercel runs. Set `GEMINI_API_KEY` in the host’s environment, not in the repo. Lesson calls can take half a minute. A hobby timeout shorter than that will cut them off, so the local dev server is the reliable demo.
 
 ## Disclosure
 

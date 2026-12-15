@@ -1,5 +1,5 @@
 import { BUSY } from "../shared/errors.ts"
-import { handleGenerate } from "../server/generate"
+import { handleGenerate } from "./generate.ts"
 
 export const config = { maxDuration: 60 }
 
