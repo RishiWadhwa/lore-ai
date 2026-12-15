@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { Trash2 } from "lucide-react"
+import { Mark } from "../components/Mark.tsx"
 import { Foot, Gate, TopBar } from "../components/TopBar.tsx"
 import { useStore } from "../lib/store.tsx"
 import { TRY_QUESTIONS } from "../../shared/worlds.ts"
@@ -40,8 +41,13 @@ export function Home() {
       </a>
       <TopBar />
       <main id="content" className="page">
-        <p className="eyebrow">For the course you're in</p>
-        <h1 className="hero">Ask anything. Get it back in a world you already know</h1>
+        <div className="hero-lockup">
+          <div>
+            <p className="eyebrow">For the course you're in</p>
+            <h1 className="hero">Ask anything. Get it back in a world you already know</h1>
+          </div>
+          <Mark size={168} />
+        </div>
         <p className="lede">
           A circuit, a control loop, a wing, an algorithm, a term you keep hearing. Lore AI answers it as a short lesson inside your own world, then checks whether it actually landed.
         </p>

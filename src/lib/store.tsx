@@ -5,7 +5,6 @@ import { id } from "../../shared/text.ts"
 import { openingText } from "./teach.ts"
 
 const KEY = "loreai.v1"
-const CLEARED = "loreai.profile-cleared"
 
 const EMPTY: Persisted = {
   theme: "dark",
@@ -21,20 +20,14 @@ function load(): Persisted {
     const raw = localStorage.getItem(KEY)
     if (!raw) return EMPTY
     const parsed = JSON.parse(raw) as Partial<Persisted>
-    const wipe = !localStorage.getItem(CLEARED)
-    const next: Persisted = {
+    return {
       theme: parsed.theme === "light" ? "light" : "dark",
-      profile: wipe ? null : withFields(parsed.profile ?? null),
+      profile: withFields(parsed.profile ?? null),
       chats: parsed.chats ?? [],
       projects: parsed.projects ?? [],
-      stats: wipe ? EMPTY.stats : (parsed.stats ?? EMPTY.stats),
+      stats: parsed.stats ?? EMPTY.stats,
       dataNoticeAcceptedAt: typeof parsed.dataNoticeAcceptedAt === "string" ? parsed.dataNoticeAcceptedAt : null,
     }
-    if (wipe) {
-      localStorage.setItem(CLEARED, "1")
-      persist(next)
-    }
-    return next
   } catch {
     return EMPTY
   }

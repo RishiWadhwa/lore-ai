@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
-import { Link, useNavigate, useParams } from "react-router-dom"
-import { Pencil, Plus, Trash2 } from "lucide-react"
+import { Link, NavLink, useNavigate, useParams } from "react-router-dom"
+import { Moon, Pencil, Plus, Sun, Trash2, User } from "lucide-react"
 import { Mark, Wordmark } from "./Mark.tsx"
 import { useStore } from "../lib/store.tsx"
 
@@ -83,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
 function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
   const navigate = useNavigate()
   const { chatId = "", projectId = "" } = useParams()
-  const { chats, projects, startBlankChat, ensureLessonChat, renameChat, renameProject, deleteChat, deleteProject } = useStore()
+  const { chats, projects, theme, toggleTheme, startBlankChat, ensureLessonChat, renameChat, renameProject, deleteChat, deleteProject } = useStore()
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState("")
   const questions = chats.filter((chat) => !chat.projectId)
@@ -99,7 +99,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
   return (
     <aside className={open ? "sidebar open" : "sidebar"}>
       <Link to="/" className="brand" onClick={onNavigate}>
-        <Mark size={22} />
+        <Mark size={40} />
         <Wordmark />
       </Link>
       <button
@@ -138,8 +138,13 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
               setRenameValue(chat.title)
             }}
             onDelete={() => {
+              if (chat.id === chatId) {
+                const nextChat = questions.find((item) => item.id !== chat.id)
+                if (nextChat) navigate(`/learn/${nextChat.id}`, { replace: true })
+                else if (projects[0]) navigate(`/plan/${projects[0].id}`, { replace: true })
+                else navigate(`/learn/${startBlankChat()}`, { replace: true })
+              }
               deleteChat(chat.id)
-              if (chat.id === chatId) navigate("/")
             }}
           />
         ))}
@@ -225,7 +230,19 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
         <Link to="/" onClick={onNavigate}>Learn</Link>
         <Link to="/plan" onClick={onNavigate}>Plan</Link>
         <Link to="/dashboard" onClick={onNavigate}>Progress</Link>
-        <Link to="/onboarding" onClick={onNavigate}>Profile</Link>
+        <span className="side-tools">
+          <NavLink to="/onboarding" className="icon-btn" aria-label="Profile" onClick={onNavigate}>
+            <User size={16} strokeWidth={1.5} />
+          </NavLink>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
+            {theme === "dark" ? <Sun size={16} strokeWidth={1.5} /> : <Moon size={16} strokeWidth={1.5} />}
+          </button>
+        </span>
       </nav>
     </aside>
   )

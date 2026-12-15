@@ -15,6 +15,10 @@ const SKILLS: { id: SkillLevel; title: string; body: string }[] = [
   { id: "solid", title: "Solid", body: "I can use it with a reference" },
 ]
 
+function knownCount(worlds: SelectedWorld[]) {
+  return worlds.reduce((sum, world) => sum + (world.tags.length || 1), 0)
+}
+
 const STYLES: { id: StyleId; title: string; body: string }[] = [
   { id: "story", title: "Story", body: "One story I can follow from start to finish" },
   { id: "steps", title: "Step-by-step", body: "Ordered steps with nothing skipped" },
@@ -110,7 +114,7 @@ export function Onboarding() {
             What do you already know well?
           </h1>
           <p className="lede" style={{ fontSize: 16 }}>
-            Lessons stay inside these worlds. Pick at least 3, then narrow each one to the parts you actually follow.
+            Lessons stay inside these worlds. Pick at least 3 tags. A world with no tags counts as one.
           </p>
           <p className="note">
             Pick things you are actually good at. Enthusiast is enough. The specific stuff you already know is what makes a lesson land.
@@ -157,10 +161,10 @@ export function Onboarding() {
             ))}
           </div>
           <div className="actions profile-actions">
-            <button type="button" className="btn btn-primary" disabled={worlds.length < 3} onClick={() => setStep(2)}>
+            <button type="button" className="btn btn-primary" disabled={knownCount(worlds) < 3} onClick={() => setStep(2)}>
               Continue
             </button>
-            {worlds.length < 3 && <span className="meta">{3 - worlds.length} more to go</span>}
+            {knownCount(worlds) < 3 && <span className="meta">{3 - knownCount(worlds)} more to go</span>}
           </div>
         </>
       )}

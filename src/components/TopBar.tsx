@@ -9,7 +9,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <Link to="/" className="brand">
-        <Mark />
+        <Mark size={40} />
         <Wordmark />
       </Link>
       <nav className="nav" aria-label="Main">

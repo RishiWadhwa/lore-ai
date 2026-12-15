@@ -130,7 +130,7 @@ export function Chat() {
         <header className="chat-top">
           <MenuButton />
           <Link to="/" className="brand mobile-only" aria-label="Lore AI home">
-            <Mark size={22} />
+            <Mark size={28} />
           </Link>
           {editingTitle && chat ? (
             <input
@@ -181,8 +181,9 @@ export function Chat() {
               </div>
             )}
             {chat && chat.messages.length === 0 && (
-              <div style={{ paddingTop: 48 }}>
-                <h2 style={{ fontSize: 28, lineHeight: 1.2 }}>Ask it here</h2>
+              <div className="ask-empty">
+                <Mark size={64} />
+                <h2>Ask it here</h2>
                 <p className="lede" style={{ fontSize: 16 }}>
                   {`It comes back inside ${worlds.slice(0, 3).join(", ")}${worlds.length > 3 ? ", or another world you picked" : ""}. One world per lesson.`}
                 </p>
