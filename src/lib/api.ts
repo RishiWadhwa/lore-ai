@@ -1,0 +1,20 @@
+import { shownError } from "../../shared/errors.ts"
+
+export class ApiError extends Error {
+  detail?: string
+  constructor(message: string, detail?: string) {
+    super(message)
+    this.detail = detail
+  }
+}
+
+export async function generate(body: unknown): Promise<Record<string, unknown>> {
+  const response = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  const data = (await response.json().catch(() => ({}))) as { error?: string; detail?: string }
+  if (!response.ok) throw new ApiError(shownError(data.error))
+  return data as Record<string, unknown>
+}

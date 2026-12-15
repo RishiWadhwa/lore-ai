@@ -1,0 +1,134 @@
+import { describe, it } from "node:test"
+import assert from "node:assert/strict"
+import { ALL_BUSY } from "../shared/errors.ts"
+import { callGemini, handleGenerate, modelsForRequest } from "./generate.ts"
+import type { Profile } from "../shared/types.ts"
+
+const profile: Profile = {
+  skill: "shaky",
+  style: "story",
+  worlds: [
+    {
+      id: "gaming",
+      label: "Gaming",
+      pack: [],
+      tags: [
+        {
+          id: "cod",
+          label: "Call of Duty",
+          pack: [{ id: "n", entity: "Nuketown", description: "a small three-lane map" }],
+        },
+      ],
+    },
+    {
+      id: "cooking",
+      label: "Cooking",
+      pack: [],
+      tags: [{ id: "bake", label: "Baking", pack: [{ id: "o", entity: "oven spring", description: "the early rise of a loaf" }] }],
+    },
+  ],
+}
+
+describe("mock teach", () => {
+  it("returns a lesson that stays in one world", async () => {
+    const result = await handleGenerate(
+      {
+        task: "teach",
+        question: "How do FCFS and RR differ?",
+        profile,
+        domainKey: "gaming:cod",
+        analogyCount: 3,
+        plainCount: 3,
+        skill: "shaky",
+        style: "story",
+        rung: 2,
+        concepts: ["demand paging"],
+      },
+      { GEMINI_API_KEY: "mock" },
+    )
+    assert.equal(result.status, 200)
+    const lesson = result.body.lesson as { domain: string; scenario: string; analogyQuestions: unknown[]; plainQuestions: unknown[] }
+    assert.match(lesson.scenario, /Call of Duty/)
+    assert.match(lesson.scenario, /Nuketown/)
+    assert.match(lesson.scenario, /FCFS/)
+    assert.doesNotMatch(lesson.scenario, /Baking|oven spring/)
+    assert.equal(lesson.analogyQuestions.length, 3)
+    assert.equal(lesson.plainQuestions.length, 3)
+  })
+})
+
+describe("free model fallback", () => {
+  it("starts with the configured free model and stops at three", () => {
+    assert.deepEqual(modelsForRequest("gemini-3.5-flash-lite"), [
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-4-hydrogen",
+    ])
+    assert.deepEqual(modelsForRequest("gemini-4-hydrogen"), [
+      "gemini-4-hydrogen",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+    ])
+    assert.deepEqual(modelsForRequest("gemini-4-carbon"), [
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-4-hydrogen",
+    ])
+  })
+
+  it("tries the next free model on a rate limit and stops after three", async () => {
+    const calls: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return new Response(JSON.stringify({ error: { message: "Resource exhausted. Please try again later." } }), { status: 429 })
+    }) as typeof fetch
+    try {
+      const result = await handleGenerate(
+        {
+          task: "teach",
+          question: "How do FCFS and RR differ?",
+          profile,
+          domainKey: "gaming:cod",
+          analogyCount: 3,
+          plainCount: 3,
+          skill: "shaky",
+          style: "story",
+          rung: 2,
+          concepts: ["demand paging"],
+        },
+        { GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" },
+      )
+      assert.equal(result.status, 429)
+      assert.equal(result.body.error, ALL_BUSY)
+      assert.deepEqual(
+        calls.map((url) => url.split("/models/")[1]?.split(":")[0]),
+        ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen"],
+      )
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it("keeps a bad key on the first model", async () => {
+    const calls: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return new Response(JSON.stringify({ error: { message: "API key not valid. Please pass a valid API key." } }), { status: 400 })
+    }) as typeof fetch
+    try {
+      await callGemini(
+        { GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" },
+        { system: "test", history: [], user: "test", schema: { type: "OBJECT" }, temperature: 0, maxOutputTokens: 32 },
+      )
+      assert.fail("expected the key error to stop")
+    } catch (error) {
+      const coded = error as Error & { code?: string }
+      assert.equal(coded.code, "upstream")
+      assert.equal(calls.length, 1)
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+})

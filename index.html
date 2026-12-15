@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lore AI</title>
+    <meta
+      name="description"
+      content="Lore AI explains engineering through a world you already know, then checks whether it landed."
+    />
+    <meta property="og:title" content="Lore AI" />
+    <meta
+      property="og:description"
+      content="Lore AI explains engineering through a world you already know, then checks whether it landed."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="720" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Lore AI" />
+    <meta
+      name="twitter:description"
+      content="Lore AI explains engineering through a world you already know, then checks whether it landed."
+    />
+    <meta name="twitter:image" content="/og.jpg" />
+    <link id="favicon" rel="icon" href="/favicon-dark.svg" type="image/svg+xml" />
+    <script>
+      try {
+        var raw = localStorage.getItem("loreai.v1")
+        var theme = raw && JSON.parse(raw).theme === "light" ? "light" : "dark"
+        document.documentElement.classList.add(theme)
+        var icon = document.getElementById("favicon")
+        if (icon) icon.href = theme === "light" ? "/favicon-light.svg" : "/favicon-dark.svg"
+      } catch (e) {
+        document.documentElement.classList.add("dark")
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
