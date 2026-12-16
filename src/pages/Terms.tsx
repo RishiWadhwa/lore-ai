@@ -16,6 +16,9 @@ export function Terms() {
           Lore AI explains an engineering idea through a world you pick. The lessons are generated. They can be wrong, thin, or bend a story in a way your course would not. Check them against your syllabus or a textbook before you rely on them.
         </p>
         <p>Don’t paste passwords, keys, or anything you would not want sent to Google. How questions are handled is in the privacy notice.</p>
+        <p>
+          Each network can request a limited number of lessons. Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and the request counts, and it is cleared every day. It is not used for tracking, analytics, or anything else.
+        </p>
         <p>This is a student project, offered as it is, with no warranty. Rishi Wadhwa is not responsible for grades or decisions that come from a generated lesson.</p>
         <p>© 2026 Rishi Wadhwa. You keep what you write.</p>
         <Foot />

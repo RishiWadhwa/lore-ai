@@ -12,7 +12,7 @@ export function Privacy() {
       <main className="page legal">
         <p className="eyebrow">Privacy</p>
         <h1>How your data is handled</h1>
-        <p>Lore AI is a student project by Rishi Wadhwa. There is no account, and nothing about you is stored on a server.</p>
+        <p>Lore AI is a student project by Rishi Wadhwa. There is no account. Your profile and chats stay in this browser. The server keeps a hashed IP address for up to 24 hours, described below.</p>
         <h2>On this device</h2>
         <p>
           Your profile, chats, lesson plans, progress, theme, and the time you agreed are saved in this browser. That storage is localStorage, not a cookie. It stays here until you ask for a lesson or a plan.
@@ -29,6 +29,10 @@ export function Privacy() {
           Lessons and course plans are written by Google Gemini. The request includes your question or syllabus, the worlds and landmarks in your profile, the engineering fields you rated and your style, and recent messages in that chat. The API key stays on the server. It is not saved in your browser.
         </p>
         <p>On the free tier, Google may use prompts to improve its products. Lore AI does not sell this data and does not send it anywhere else.</p>
+        <h2>Request limits</h2>
+        <p>
+          Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and the count of requests for the day and for the current minute. It is cleared every day. It is not used for tracking, analytics, or anything else.
+        </p>
         <h2>Asking first</h2>
         <p>Nothing is sent until you agree. You can read this again from the footer. The agreement is saved in this browser with your profile.</p>
         <Foot />
