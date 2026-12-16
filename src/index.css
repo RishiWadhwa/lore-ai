@@ -770,16 +770,6 @@ kbd {
 .error { color: var(--negative); }
 .error p { margin: 0; }
 .error-retry { display: block; margin-top: 8px; height: auto; }
-.limit-banner {
-  margin: 0 0 8px;
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  color: var(--secondary);
-  text-align: center;
-  font-size: 14px;
-}
 .backdrop { display: none; }
 
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; align-items: start; }

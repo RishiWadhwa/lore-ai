@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { USAGE_DAY, USAGE_MINUTE, USAGE_WINDOW_MS } from "../../shared/usage.ts"
 import { Foot, TopBar } from "../components/TopBar.tsx"
 
 export function Terms() {
@@ -17,7 +18,7 @@ export function Terms() {
         </p>
         <p>Don’t paste passwords, keys, or anything you would not want sent to Google. How questions are handled is in the privacy notice.</p>
         <p>
-          Each network can request a limited number of lessons. Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and the request counts, and it is cleared every day. It is not used for tracking, analytics, or anything else.
+          A network address can send {USAGE_DAY} requests a day and {USAGE_MINUTE} requests every {USAGE_WINDOW_MS / 1000} seconds. Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and those request counts. It is cleared every day. It is not used for tracking, analytics, or anything else.
         </p>
         <p>This is a student project, offered as it is, with no warranty. Rishi Wadhwa is not responsible for grades or decisions that come from a generated lesson.</p>
         <p>© 2026 Rishi Wadhwa. You keep what you write.</p>

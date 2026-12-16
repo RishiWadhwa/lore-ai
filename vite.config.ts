@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { BUSY } from "./shared/errors"
 import { handleGenerate, type Env } from "./server/generate"
+import { clientIp } from "./server/ip-limit"
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -23,7 +24,10 @@ function apiPlugin(env: Env): Plugin {
     }
     try {
       const raw = await readBody(req)
-      const result = await handleGenerate(raw ? JSON.parse(raw) : {}, env)
+      const result = await handleGenerate(raw ? JSON.parse(raw) : {}, {
+        ...env,
+        CLIENT_IP: clientIp(req.headers, req.socket.remoteAddress),
+      })
       res.statusCode = result.status
       res.setHeader("Content-Type", "application/json")
       res.end(JSON.stringify(result.body))

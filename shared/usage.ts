@@ -1,3 +1,4 @@
+// Caps for one network address. The server, the privacy page, and the terms all read these.
 export const USAGE_DAY = 8
 export const USAGE_MINUTE = 3
 export const USAGE_WINDOW_MS = 60_000

@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { USAGE_DAY, USAGE_MINUTE, USAGE_WINDOW_MS } from "../../shared/usage.ts"
 import { Foot, TopBar } from "../components/TopBar.tsx"
 
 export function Privacy() {
@@ -31,7 +32,7 @@ export function Privacy() {
         <p>On the free tier, Google may use prompts to improve its products. Lore AI does not sell this data and does not send it anywhere else.</p>
         <h2>Request limits</h2>
         <p>
-          Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and the count of requests for the day and for the current minute. It is cleared every day. It is not used for tracking, analytics, or anything else.
+          A network address can send {USAGE_DAY} requests a day and {USAGE_MINUTE} requests every {USAGE_WINDOW_MS / 1000} seconds. Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and those request counts. It is cleared every day. It is not used for tracking, analytics, or anything else.
         </p>
         <h2>Asking first</h2>
         <p>Nothing is sent until you agree. You can read this again from the footer. The agreement is saved in this browser with your profile.</p>

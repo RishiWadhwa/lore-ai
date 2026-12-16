@@ -1,3 +1,5 @@
+import { usageMessage } from "./usage.ts"
+
 export const BUSY = "The model is getting too many requests. Try again later."
 export const ALL_BUSY = "All models are receiving high loads. Try again later."
 export const LESSON_RETRY = "The lesson didn't come together. Try again."
@@ -18,6 +20,8 @@ const ALLOWED = new Set([
   ALL_BUSY,
   "A lesson is already being written. Wait for it to finish.",
   "Too many lessons in a short time. Wait a minute and try again.",
+  usageMessage("day"),
+  usageMessage("minute"),
 ])
 
 export function shownError(message: string | undefined): string {

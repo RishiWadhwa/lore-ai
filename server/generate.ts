@@ -5,8 +5,9 @@ import { id } from "../shared/text.ts"
 import type { FieldId, Lesson, Profile, SkillLevel, StyleId } from "../shared/types.ts"
 import { ALL_BUSY, BUSY, LESSON_RETRY, PLAN_RETRY, REPLY_RETRY, shownError } from "../shared/errors.ts"
 import { conceptPhrases, repairMapping, validateLesson, validatePack, validatePlan, type LessonChecks } from "./validate.ts"
+import { reserveRequest, type LimitEnv } from "./ip-limit.ts"
 
-export type Env = {
+export type Env = LimitEnv & {
   GEMINI_API_KEY?: string
   GEMINI_MODEL?: string
 }
@@ -58,6 +59,8 @@ async function teach(body: unknown, env: Env): Promise<GenerateResult> {
   const checks = buildChecks(profile, option, record, question)
   const prompt = lessonPrompt(question, option, checks, record)
   const history = asHistory(record.history)
+  const limited = await withinLimit(env)
+  if (limited) return limited
 
   if (env.GEMINI_API_KEY === "mock") {
     return ok({ lesson: mockLesson(checks, question) })
@@ -100,6 +103,8 @@ async function plan(body: unknown, env: Env): Promise<GenerateResult> {
   if (course.length < 2) return fail(400, "Name the course.")
   const bullets = outlineBullets(outline)
   const prompt = planPrompt(course, outline, fieldBrief(asFields(record.fields), `${course}\n${outline}`, "shaky"))
+  const limited = await withinLimit(env)
+  if (limited) return limited
 
   let draft: ReturnType<typeof normalizePlan>
   if (env.GEMINI_API_KEY === "mock") {
@@ -135,6 +140,8 @@ async function pack(body: unknown, env: Env): Promise<GenerateResult> {
   const world = String(record.world ?? "").slice(0, 80)
   const tag = String(record.tag ?? world).slice(0, 80)
   const cooking = /cook|bak|grill|bbq|bread|coffee|meal|kitchen/i.test(`${world} ${tag}`)
+  const limited = await withinLimit(env)
+  if (limited) return limited
   if (env.GEMINI_API_KEY === "mock") {
     const entries = mockPack(tag)
     return ok({ entries })
@@ -171,6 +178,8 @@ async function reply(body: unknown, env: Env): Promise<GenerateResult> {
   const question = String(record.question ?? "").slice(0, 2000)
   const lesson = record.lesson as Lesson | undefined
   if (!lesson || question.trim().length < 2) return fail(400, "There is no lesson to ask about.")
+  const limited = await withinLimit(env)
+  if (limited) return limited
   if (env.GEMINI_API_KEY === "mock") {
     return ok({ text: `In ${lesson.domain}, that check is about a line already in the scene. The correct option matches the beat, and the others leave the scene.` })
   }
@@ -648,6 +657,12 @@ function packSchema() {
 function readJson(text: string): unknown {
   const trimmed = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim()
   return JSON.parse(trimmed)
+}
+
+async function withinLimit(env: Env): Promise<GenerateResult | null> {
+  const decision = await reserveRequest(env)
+  if (decision.ok) return null
+  return fail(decision.status, decision.error)
 }
 
 function ok(body: Record<string, unknown>): GenerateResult {
