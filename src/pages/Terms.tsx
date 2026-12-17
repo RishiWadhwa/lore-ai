@@ -20,7 +20,7 @@ export function Terms() {
         <p>
           A network address can send {USAGE_DAY} requests a day and {USAGE_MINUTE} requests every {USAGE_WINDOW_MS / 1000} seconds. Lore AI stores a hashed version of your IP address for up to 24 hours to limit requests and prevent abuse. The hash is SHA-256 with a secret salt. The raw IP address is not stored. The record holds only that hash and those request counts. It is cleared every day. It is not used for tracking, analytics, or anything else.
         </p>
-        <p>This is a student project, offered as it is, with no warranty. Rishi Wadhwa is not responsible for grades or decisions that come from a generated lesson.</p>
+        <p>This is a supplemental tool, offered as it is, with no warranty or guarantee. Rishi Wadhwa is not responsible for grades or decisions that come from a generated lesson.</p>
         <p>© 2026 Rishi Wadhwa. You keep what you write.</p>
         <Foot />
       </main>
