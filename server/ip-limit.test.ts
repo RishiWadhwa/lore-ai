@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { usageMessage } from "../shared/usage.ts"
-import { clientIp, hashIp, reserveRequest } from "./ip-limit.ts"
+import { clientIp, hashIp, recordSuccess, reserveRequest } from "./ip-limit.ts"
 
 describe("hashed ip limit", () => {
   it("hashes with the salt and leaves the address out of the key", () => {
@@ -39,8 +39,29 @@ describe("hashed ip limit", () => {
     assert.equal(body.includes("203.0.113.10"), false)
     assert.equal(body.includes("token"), false)
     assert.equal(body.includes(hashIp("203.0.113.10", "salt-one")), true)
+    assert.equal(body.includes("check"), true)
+    assert.equal(body.includes("commit"), false)
     assert.equal(body.includes("8"), true)
     assert.equal(body.includes("3"), true)
+  })
+
+  it("writes the count only when recording a success", async () => {
+    let body = ""
+    await recordSuccess(
+      {
+        UPSTASH_REDIS_REST_URL: "https://example.upstash.io",
+        UPSTASH_REDIS_REST_TOKEN: "token",
+        IP_HASH_SALT: "salt-one",
+        CLIENT_IP: "203.0.113.10",
+      },
+      1_700_000_000_000,
+      (async (_url, init) => {
+        body = String(init && "body" in init ? init.body : "")
+        return new Response(JSON.stringify({ result: "ok" }))
+      }) as typeof fetch,
+    )
+    assert.equal(body.includes("commit"), true)
+    assert.equal(body.includes("203.0.113.10"), false)
   })
 
   it("returns the day sentence when redis says the day cap is hit", async () => {

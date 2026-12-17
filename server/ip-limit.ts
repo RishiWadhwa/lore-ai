@@ -10,6 +10,7 @@ local day = ARGV[2]
 local max_day = tonumber(ARGV[3])
 local max_minute = tonumber(ARGV[4])
 local window = tonumber(ARGV[5])
+local mode = ARGV[6]
 local raw = redis.call("GET", key)
 local times = {}
 if raw then
@@ -20,17 +21,20 @@ if raw then
     end
   end
 end
-if #times >= max_day then
-  return "day"
-end
-local recent = 0
-for _, stamp in ipairs(times) do
-  if now - stamp < window then
-    recent = recent + 1
+if mode == "check" then
+  if #times >= max_day then
+    return "day"
   end
-end
-if recent >= max_minute then
-  return "minute"
+  local recent = 0
+  for _, stamp in ipairs(times) do
+    if now - stamp < window then
+      recent = recent + 1
+    end
+  end
+  if recent >= max_minute then
+    return "minute"
+  end
+  return "ok"
 end
 times[#times + 1] = now
 local parts = { day }
@@ -80,9 +84,9 @@ function configured(env: LimitEnv): boolean {
   return Boolean(env.UPSTASH_REDIS_REST_URL?.trim() && env.UPSTASH_REDIS_REST_TOKEN?.trim() && env.IP_HASH_SALT?.trim())
 }
 
-export async function reserveRequest(env: LimitEnv, now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<LimitDecision> {
+async function runLimit(env: LimitEnv, mode: "check" | "commit", now: number, fetchImpl: typeof fetch): Promise<LimitDecision> {
   if (!configured(env)) {
-    if (env.VERCEL || env.VERCEL_ENV) {
+    if (mode === "check" && (env.VERCEL || env.VERCEL_ENV)) {
       console.error("Request limit storage is not configured")
       return { ok: false, status: 503, error: "The model is getting too many requests. Try again later." }
     }
@@ -108,6 +112,7 @@ export async function reserveRequest(env: LimitEnv, now = Date.now(), fetchImpl:
         String(USAGE_DAY),
         String(USAGE_MINUTE),
         String(USAGE_WINDOW_MS),
+        mode,
       ]),
     })
     const data = (await response.json().catch(() => ({}))) as { result?: unknown; error?: string }
@@ -126,4 +131,13 @@ export async function reserveRequest(env: LimitEnv, now = Date.now(), fetchImpl:
     console.error("Request limit storage failed")
     return { ok: false, status: 503, error: "The model is getting too many requests. Try again later." }
   }
+}
+
+export function reserveRequest(env: LimitEnv, now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<LimitDecision> {
+  return runLimit(env, "check", now, fetchImpl)
+}
+
+export async function recordSuccess(env: LimitEnv, now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<void> {
+  const decision = await runLimit(env, "commit", now, fetchImpl)
+  if (!decision.ok) console.error("Request count was not saved")
 }

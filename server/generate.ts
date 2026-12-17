@@ -5,7 +5,7 @@ import { id } from "../shared/text.ts"
 import type { FieldId, Lesson, Profile, SkillLevel, StyleId } from "../shared/types.ts"
 import { ALL_BUSY, BUSY, LESSON_RETRY, PLAN_RETRY, REPLY_RETRY, shownError } from "../shared/errors.ts"
 import { conceptPhrases, repairMapping, validateLesson, validatePack, validatePlan, type LessonChecks } from "./validate.ts"
-import { reserveRequest, type LimitEnv } from "./ip-limit.ts"
+import { recordSuccess, reserveRequest, type LimitEnv } from "./ip-limit.ts"
 
 export type Env = LimitEnv & {
   GEMINI_API_KEY?: string
@@ -32,11 +32,9 @@ export function modelsForRequest(configured: string | undefined): string[] {
 export async function handleGenerate(body: unknown, env: Env): Promise<GenerateResult> {
   const task = isRecord(body) ? String(body.task ?? "") : ""
   try {
-    if (task === "teach") return await teach(body, env)
-    if (task === "plan") return await plan(body, env)
-    if (task === "pack") return await pack(body, env)
-    if (task === "reply") return await reply(body, env)
-    return fail(400, BUSY)
+    const result = await runTask(task, body, env)
+    if (result.status < 400 && !result.body.error && Object.keys(result.body).length > 0) await recordSuccess(env)
+    return result
   } catch (error) {
     const coded = error as Error & { code?: string }
     logInternal(coded.message || "generate failed")
@@ -44,6 +42,14 @@ export async function handleGenerate(body: unknown, env: Env): Promise<GenerateR
     const status = coded.code === "upstream" ? 502 : 500
     return fail(status, BUSY)
   }
+}
+
+async function runTask(task: string, body: unknown, env: Env): Promise<GenerateResult> {
+  if (task === "teach") return teach(body, env)
+  if (task === "plan") return plan(body, env)
+  if (task === "pack") return pack(body, env)
+  if (task === "reply") return reply(body, env)
+  return fail(400, BUSY)
 }
 
 async function teach(body: unknown, env: Env): Promise<GenerateResult> {

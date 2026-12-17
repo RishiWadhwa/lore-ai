@@ -55,6 +55,85 @@ describe("mock teach", () => {
     assert.equal(lesson.analogyQuestions.length, 3)
     assert.equal(lesson.plainQuestions.length, 3)
   })
+
+  it("counts a lesson only after one comes back", async () => {
+    const modes: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = String(init?.body ?? "")
+      modes.push(body.includes('"commit"') ? "commit" : "check")
+      return new Response(JSON.stringify({ result: "ok" }))
+    }) as typeof fetch
+    try {
+      const result = await handleGenerate(
+        {
+          task: "teach",
+          question: "How do FCFS and RR differ?",
+          profile,
+          domainKey: "gaming:cod",
+          analogyCount: 3,
+          plainCount: 3,
+          skill: "shaky",
+          style: "story",
+          rung: 2,
+          concepts: ["demand paging"],
+        },
+        {
+          GEMINI_API_KEY: "mock",
+          UPSTASH_REDIS_REST_URL: "https://example.upstash.io",
+          UPSTASH_REDIS_REST_TOKEN: "token",
+          IP_HASH_SALT: "salt",
+          CLIENT_IP: "203.0.113.10",
+        },
+      )
+      assert.equal(result.status, 200)
+      assert.deepEqual(modes, ["check", "commit"])
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it("does not count a lesson when the model fails", async () => {
+    const modes: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes("upstash.io")) {
+        const body = String(init?.body ?? "")
+        modes.push(body.includes('"commit"') ? "commit" : "check")
+        return new Response(JSON.stringify({ result: "ok" }))
+      }
+      return new Response(JSON.stringify({ error: { message: "Resource exhausted. Please try again later." } }), { status: 429 })
+    }) as typeof fetch
+    try {
+      const result = await handleGenerate(
+        {
+          task: "teach",
+          question: "How do FCFS and RR differ?",
+          profile,
+          domainKey: "gaming:cod",
+          analogyCount: 3,
+          plainCount: 3,
+          skill: "shaky",
+          style: "story",
+          rung: 2,
+          concepts: ["demand paging"],
+        },
+        {
+          GEMINI_API_KEY: "test-key",
+          GEMINI_MODEL: "gemini-3.5-flash-lite",
+          UPSTASH_REDIS_REST_URL: "https://example.upstash.io",
+          UPSTASH_REDIS_REST_TOKEN: "token",
+          IP_HASH_SALT: "salt",
+          CLIENT_IP: "203.0.113.10",
+        },
+      )
+      assert.equal(result.status, 429)
+      assert.deepEqual(modes, ["check"])
+    } finally {
+      globalThis.fetch = original
+    }
+  })
 })
 
 describe("free model fallback", () => {

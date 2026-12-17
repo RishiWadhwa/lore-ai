@@ -1,25 +1,25 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { capFor, usageMessage } from "./usage.ts"
+import { USAGE_DAY, USAGE_MINUTE, capFor, usageMessage } from "./usage.ts"
 
 const minute = 60_000
 
 describe("device usage cap", () => {
-  it("allows fewer than 3 in a minute and fewer than 8 in a day", () => {
+  it("allows a count under both caps", () => {
     const now = 1_000_000
     assert.equal(capFor([now - 10_000, now - 20_000], now), null)
   })
 
-  it("blocks the fourth request inside a minute", () => {
+  it("blocks one more request than the minute cap", () => {
     const now = 1_000_000
-    const times = [now - 5_000, now - 15_000, now - 40_000]
+    const times = Array.from({ length: USAGE_MINUTE }, (_, index) => now - (index + 1) * 5_000)
     assert.equal(capFor(times, now), "minute")
     assert.equal(capFor(times, now + minute), null)
   })
 
-  it("blocks the day once 8 requests are stored, even after the minute passes", () => {
+  it("blocks the day once the daily count is stored, even after the minute passes", () => {
     const now = 10_000_000
-    const times = Array.from({ length: 8 }, (_, index) => now - minute * (index + 2))
+    const times = Array.from({ length: USAGE_DAY }, (_, index) => now - minute * (index + 2))
     assert.equal(capFor(times, now), "day")
   })
 
