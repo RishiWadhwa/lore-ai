@@ -69,7 +69,7 @@ export function Foot() {
   return (
     <footer className="footer">
       <p>Lore AI · engineering explained through what you already know</p>
-      <p>Your profile stays in this browser. A lesson request is sent to Gemini only after you agree.</p>
+      <p>Your profile stays in this browser. A lesson fetch is only created after you create a profile.</p>
       <p className="footer-links">
         <Link to="/privacy">Privacy</Link>
         <Link to="/terms">Terms</Link>
