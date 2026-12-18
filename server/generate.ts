@@ -19,8 +19,14 @@ export type GenerateResult = {
 
 type HistoryTurn = { role: "user" | "model"; text: string }
 
-const HIGH_QUOTA_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
-const LOW_QUOTA_MODELS = ["gemini-3.6-flash", "gemini-4-hydrogen"]
+const HIGH_QUOTA_MODELS = ["gemini-3.5-flash-lite"]
+const LOW_QUOTA_MODELS = [
+  "gemini-3.6-flash",
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash-lite",
+]
 const DEFAULT_MODEL = HIGH_QUOTA_MODELS[0]
 
 function prefer(group: string[], preferred: string): string[] {
@@ -458,7 +464,8 @@ type GeminiArgs = {
 function thinkingConfigFor(model: string): Record<string, unknown> {
   // gemini-3.5-flash-lite rejects thinkingBudget, including 0, with a generic 400
   // that does not mention the field. thinkingLevel MINIMAL is its no-thinking setting.
-  if (model.includes("flash-lite")) return { thinkingLevel: "MINIMAL" }
+  if (model === "gemini-2.5-flash-lite") return { thinkingBudget: 0 }
+  if (model.includes("flash-lite") || model === "gemini-3-flash-preview") return { thinkingLevel: "MINIMAL" }
   return { thinkingBudget: 0 }
 }
 

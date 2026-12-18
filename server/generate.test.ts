@@ -141,27 +141,35 @@ describe("free model fallback", () => {
   it("tries the 500-a-day models before the 20-a-day models", () => {
     assert.deepEqual(modelsForRequest("gemini-3.5-flash-lite"), [
       "gemini-3.5-flash-lite",
-      "gemini-3.8-flash",
       "gemini-3.6-flash",
       "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3-flash-preview",
+      "gemini-2.5-flash-lite",
     ])
     assert.deepEqual(modelsForRequest("gemini-3.8-flash"), [
-      "gemini-3.8-flash",
       "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
       "gemini-3.6-flash",
       "gemini-4-hydrogen",
+      "gemini-3-flash-preview",
+      "gemini-2.5-flash-lite",
     ])
     assert.deepEqual(modelsForRequest("gemini-4-hydrogen"), [
       "gemini-3.5-flash-lite",
-      "gemini-3.8-flash",
       "gemini-4-hydrogen",
       "gemini-3.6-flash",
+      "gemini-3.8-flash",
+      "gemini-3-flash-preview",
+      "gemini-2.5-flash-lite",
     ])
     assert.deepEqual(modelsForRequest("gemini-4-carbon"), [
       "gemini-3.5-flash-lite",
-      "gemini-3.8-flash",
       "gemini-3.6-flash",
       "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3-flash-preview",
+      "gemini-2.5-flash-lite",
     ])
   })
 
@@ -193,7 +201,14 @@ describe("free model fallback", () => {
       assert.equal(result.body.error, ALL_BUSY)
       assert.deepEqual(
         calls.map((url) => url.split("/models/")[1]?.split(":")[0]),
-        ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen"],
+        [
+          "gemini-3.5-flash-lite",
+          "gemini-3.6-flash",
+          "gemini-4-hydrogen",
+          "gemini-3.8-flash",
+          "gemini-3-flash-preview",
+          "gemini-2.5-flash-lite",
+        ],
       )
     } finally {
       globalThis.fetch = original
@@ -260,9 +275,9 @@ describe("free model fallback", () => {
       await callGemini(env, args)
       rounds.push([])
       await callGemini(env, args)
-      assert.deepEqual(rounds[0], ["gemini-3.5-flash-lite", "gemini-3.8-flash"])
+      assert.deepEqual(rounds[0], ["gemini-3.5-flash-lite", "gemini-3.6-flash"])
       assert.equal(rounds[1].includes("gemini-3.5-flash-lite"), false)
-      assert.equal(rounds[1][0], "gemini-3.8-flash")
+      assert.equal(rounds[1][0], "gemini-3.6-flash")
     } finally {
       globalThis.fetch = original
       clearModelCooldown()

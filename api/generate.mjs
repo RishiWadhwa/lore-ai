@@ -658,8 +658,14 @@ async function sidelineModel(env, model, seconds, now = Date.now(), fetchImpl = 
 }
 
 // server/generate.ts
-var HIGH_QUOTA_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
-var LOW_QUOTA_MODELS = ["gemini-3.6-flash", "gemini-4-hydrogen"];
+var HIGH_QUOTA_MODELS = ["gemini-3.5-flash-lite"];
+var LOW_QUOTA_MODELS = [
+  "gemini-3.6-flash",
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash-lite"
+];
 var DEFAULT_MODEL = HIGH_QUOTA_MODELS[0];
 function prefer(group, preferred) {
   if (!group.includes(preferred)) return [...group];
@@ -1056,7 +1062,8 @@ function normalizePlan(raw, course) {
   };
 }
 function thinkingConfigFor(model) {
-  if (model.includes("flash-lite")) return { thinkingLevel: "MINIMAL" };
+  if (model === "gemini-2.5-flash-lite") return { thinkingBudget: 0 };
+  if (model.includes("flash-lite") || model === "gemini-3-flash-preview") return { thinkingLevel: "MINIMAL" };
   return { thinkingBudget: 0 };
 }
 function geminiErrorMessage(status, detail) {
