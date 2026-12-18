@@ -607,14 +607,67 @@ async function recordSuccess(env, now = Date.now(), fetchImpl = fetch) {
   const decision = await runLimit(env, "commit", now, fetchImpl);
   if (!decision.ok) console.error("Request count was not saved");
 }
+var COOL_MIN_SECONDS = 60;
+var COOL_MAX_SECONDS = 15 * 60;
+var coolingUntil = /* @__PURE__ */ new Map();
+function cooldownSeconds(retryAfter, detail) {
+  const daily = /per day|daily quota|quota exceeded/i.test(detail);
+  const header = Number.isFinite(retryAfter) && (retryAfter ?? 0) > 0 ? Math.ceil(retryAfter ?? 0) : 0;
+  const seconds = header || (daily ? COOL_MAX_SECONDS : COOL_MIN_SECONDS);
+  return Math.min(COOL_MAX_SECONDS, Math.max(COOL_MIN_SECONDS, seconds));
+}
+function coolKey(model) {
+  return `cool:${model}`;
+}
+async function redisResult(env, command, fetchImpl) {
+  if (!configured(env)) return null;
+  const url = env.UPSTASH_REDIS_REST_URL.trim().replace(/\/$/, "");
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.UPSTASH_REDIS_REST_TOKEN.trim()}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(command)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) return null;
+  return data.result ?? null;
+}
+async function modelCoolingDown(env, model, now = Date.now(), fetchImpl = fetch) {
+  const until = coolingUntil.get(model) ?? 0;
+  if (until > now) return true;
+  if (until) coolingUntil.delete(model);
+  try {
+    const parked = await redisResult(env, ["GET", coolKey(model)], fetchImpl);
+    if (parked !== "1") return false;
+    coolingUntil.set(model, now + COOL_MIN_SECONDS * 1e3);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function sidelineModel(env, model, seconds, now = Date.now(), fetchImpl = fetch) {
+  const ttl = Math.min(COOL_MAX_SECONDS, Math.max(COOL_MIN_SECONDS, Math.ceil(seconds)));
+  coolingUntil.set(model, now + ttl * 1e3);
+  try {
+    await redisResult(env, ["SET", coolKey(model), "1", "EX", ttl], fetchImpl);
+  } catch {
+    console.error("Model cooldown was not saved");
+  }
+}
 
 // server/generate.ts
-var FREE_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
-var DEFAULT_MODEL = "gemini-3.5-flash-lite";
+var HIGH_QUOTA_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
+var LOW_QUOTA_MODELS = ["gemini-3.6-flash", "gemini-4-hydrogen"];
+var DEFAULT_MODEL = HIGH_QUOTA_MODELS[0];
+function prefer(group, preferred) {
+  if (!group.includes(preferred)) return [...group];
+  return [preferred, ...group.filter((model) => model !== preferred)];
+}
 function modelsForRequest(configured2) {
   const preferred = (configured2 || DEFAULT_MODEL).trim();
-  const rest = FREE_MODELS.filter((model) => model !== preferred);
-  return FREE_MODELS.includes(preferred) ? [preferred, ...rest] : [...FREE_MODELS];
+  return [...prefer(HIGH_QUOTA_MODELS, preferred), ...prefer(LOW_QUOTA_MODELS, preferred)];
 }
 async function handleGenerate(body, env) {
   const task = isRecord(body) ? String(body.task ?? "") : "";
@@ -1036,16 +1089,29 @@ async function callGemini(env, args) {
   }
   const models = modelsForRequest(env.GEMINI_MODEL);
   let last = rateError();
+  let called = 0;
   for (const model of models) {
+    if (await modelCoolingDown(env, model)) {
+      logInternal(`${model} is cooling down. Trying the next free model.`);
+      continue;
+    }
     try {
+      called += 1;
       return await callGeminiModel(key, model, args);
     } catch (error) {
       const coded = error;
       if (coded.code !== "rate") throw error;
       last = coded;
-      logInternal(`${model} is rate limited. Trying the next free model.`);
+      if (coded.sideline) {
+        const seconds = cooldownSeconds(coded.retryAfter, coded.detail ?? "");
+        await sidelineModel(env, model, seconds);
+        logInternal(`${model} returned 429. Leaving it for ${seconds}s and trying the next free model.`);
+      } else {
+        logInternal(`${model} is rate limited. Trying the next free model.`);
+      }
     }
   }
+  if (called === 0) logInternal("Every free model is cooling down.");
   throw last;
 }
 async function callGeminiModel(key, model, args) {
@@ -1080,7 +1146,14 @@ async function callGeminiModel(key, model, args) {
       return text;
     }
     const detail = await response.text();
-    if (isCapacityFailure(response.status, detail)) throw rateError();
+    if (isCapacityFailure(response.status, detail)) {
+      const header = Number(response.headers.get("retry-after"));
+      throw Object.assign(rateError(), {
+        sideline: response.status === 429,
+        retryAfter: Number.isFinite(header) ? header : void 0,
+        detail
+      });
+    }
     lastError = geminiErrorMessage(response.status, detail);
     const genericArgument = /request contains an invalid argument/i.test(detail);
     if (sendThinking && response.status === 400 && (/thinking/i.test(detail) || genericArgument)) {

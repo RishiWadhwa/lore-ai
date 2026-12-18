@@ -5,7 +5,7 @@ import { id } from "../shared/text.ts"
 import type { FieldId, Lesson, Profile, SkillLevel, StyleId } from "../shared/types.ts"
 import { ALL_BUSY, BUSY, LESSON_RETRY, PLAN_RETRY, REPLY_RETRY, shownError } from "../shared/errors.ts"
 import { conceptPhrases, repairMapping, validateLesson, validatePack, validatePlan, type LessonChecks } from "./validate.ts"
-import { recordSuccess, reserveRequest, type LimitEnv } from "./ip-limit.ts"
+import { cooldownSeconds, modelCoolingDown, recordSuccess, reserveRequest, sidelineModel, type LimitEnv } from "./ip-limit.ts"
 
 export type Env = LimitEnv & {
   GEMINI_API_KEY?: string
@@ -19,13 +19,18 @@ export type GenerateResult = {
 
 type HistoryTurn = { role: "user" | "model"; text: string }
 
-const FREE_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-const DEFAULT_MODEL = "gemini-3.5-flash-lite"
+const HIGH_QUOTA_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+const LOW_QUOTA_MODELS = ["gemini-3.6-flash", "gemini-4-hydrogen"]
+const DEFAULT_MODEL = HIGH_QUOTA_MODELS[0]
+
+function prefer(group: string[], preferred: string): string[] {
+  if (!group.includes(preferred)) return [...group]
+  return [preferred, ...group.filter((model) => model !== preferred)]
+}
 
 export function modelsForRequest(configured: string | undefined): string[] {
   const preferred = (configured || DEFAULT_MODEL).trim()
-  const rest = FREE_MODELS.filter((model) => model !== preferred)
-  return FREE_MODELS.includes(preferred) ? [preferred, ...rest] : [...FREE_MODELS]
+  return [...prefer(HIGH_QUOTA_MODELS, preferred), ...prefer(LOW_QUOTA_MODELS, preferred)]
 }
 
 export async function handleGenerate(body: unknown, env: Env): Promise<GenerateResult> {
@@ -475,7 +480,7 @@ function isCapacityFailure(status: number, detail: string): boolean {
   return /resource exhausted|rate limit|quota exceeded|too many requests|high demand|overloaded/i.test(detail)
 }
 
-function rateError(): Error {
+function rateError(): Error & { retryAfter?: number; sideline?: boolean } {
   return Object.assign(new Error("Gemini is rate limiting the free tier. Wait a minute and try again."), { code: "rate" })
 }
 
@@ -490,16 +495,29 @@ export async function callGemini(env: Env, args: GeminiArgs): Promise<string> {
   }
   const models = modelsForRequest(env.GEMINI_MODEL)
   let last = rateError()
+  let called = 0
   for (const model of models) {
+    if (await modelCoolingDown(env, model)) {
+      logInternal(`${model} is cooling down. Trying the next free model.`)
+      continue
+    }
     try {
+      called += 1
       return await callGeminiModel(key, model, args)
     } catch (error) {
-      const coded = error as Error & { code?: string }
+      const coded = error as Error & { code?: string; retryAfter?: number; sideline?: boolean; detail?: string }
       if (coded.code !== "rate") throw error
       last = coded
-      logInternal(`${model} is rate limited. Trying the next free model.`)
+      if (coded.sideline) {
+        const seconds = cooldownSeconds(coded.retryAfter, coded.detail ?? "")
+        await sidelineModel(env, model, seconds)
+        logInternal(`${model} returned 429. Leaving it for ${seconds}s and trying the next free model.`)
+      } else {
+        logInternal(`${model} is rate limited. Trying the next free model.`)
+      }
     }
   }
+  if (called === 0) logInternal("Every free model is cooling down.")
   throw last
 }
 
@@ -537,7 +555,14 @@ async function callGeminiModel(key: string, model: string, args: GeminiArgs): Pr
       return text
     }
     const detail = await response.text()
-    if (isCapacityFailure(response.status, detail)) throw rateError()
+    if (isCapacityFailure(response.status, detail)) {
+      const header = Number(response.headers.get("retry-after"))
+      throw Object.assign(rateError(), {
+        sideline: response.status === 429,
+        retryAfter: Number.isFinite(header) ? header : undefined,
+        detail,
+      })
+    }
     lastError = geminiErrorMessage(response.status, detail)
     const genericArgument = /request contains an invalid argument/i.test(detail)
     if (sendThinking && response.status === 400 && (/thinking/i.test(detail) || genericArgument)) {

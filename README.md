@@ -18,7 +18,7 @@ GEMINI_API_KEY=your-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-`gemini-3.5-flash-lite` is the default. If it is rate limited, the server tries `gemini-4-hydrogen`, `gemini-3.8-flash`, and `gemini-3.6-flash` before it stops. Those four are the free models. A network that is already at its own cap is not sent to any of them.
+`gemini-3.5-flash-lite` is the default. On a rate limit the server tries `gemini-3.8-flash` next. Those two have the larger daily allowance. `gemini-3.6-flash` and `gemini-4-hydrogen` are last, because each allows 20 requests a day. A model that returns 429 is left alone for at least a minute. A network that is already at its own cap is not sent to any of them.
 
 ```bash
 npm run dev

@@ -1,6 +1,7 @@
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import { ALL_BUSY } from "../shared/errors.ts"
+import { clearModelCooldown } from "./ip-limit.ts"
 import { callGemini, handleGenerate, modelsForRequest } from "./generate.ts"
 import type { Profile } from "../shared/types.ts"
 
@@ -129,7 +130,7 @@ describe("mock teach", () => {
         },
       )
       assert.equal(result.status, 429)
-      assert.deepEqual(modes, ["check", "check"])
+      assert.equal(modes.includes("commit"), false)
     } finally {
       globalThis.fetch = original
     }
@@ -137,28 +138,35 @@ describe("mock teach", () => {
 })
 
 describe("free model fallback", () => {
-  it("starts with the configured free model and tries all four", () => {
+  it("tries the 500-a-day models before the 20-a-day models", () => {
     assert.deepEqual(modelsForRequest("gemini-3.5-flash-lite"), [
       "gemini-3.5-flash-lite",
-      "gemini-4-hydrogen",
       "gemini-3.8-flash",
       "gemini-3.6-flash",
+      "gemini-4-hydrogen",
+    ])
+    assert.deepEqual(modelsForRequest("gemini-3.8-flash"), [
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-4-hydrogen",
     ])
     assert.deepEqual(modelsForRequest("gemini-4-hydrogen"), [
-      "gemini-4-hydrogen",
-      "gemini-3.8-flash",
-      "gemini-3.6-flash",
       "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-4-hydrogen",
+      "gemini-3.6-flash",
     ])
     assert.deepEqual(modelsForRequest("gemini-4-carbon"), [
-      "gemini-4-hydrogen",
+      "gemini-3.5-flash-lite",
       "gemini-3.8-flash",
       "gemini-3.6-flash",
-      "gemini-3.5-flash-lite",
+      "gemini-4-hydrogen",
     ])
   })
 
   it("tries every free model on a rate limit and then stops", async () => {
+    clearModelCooldown()
     const calls: string[] = []
     const original = globalThis.fetch
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -185,7 +193,7 @@ describe("free model fallback", () => {
       assert.equal(result.body.error, ALL_BUSY)
       assert.deepEqual(
         calls.map((url) => url.split("/models/")[1]?.split(":")[0]),
-        ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"],
+        ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen"],
       )
     } finally {
       globalThis.fetch = original
@@ -228,6 +236,36 @@ describe("free model fallback", () => {
       assert.equal(calls.some((url) => url.includes("generativelanguage.googleapis.com")), false)
     } finally {
       globalThis.fetch = original
+    }
+  })
+
+  it("skips a model that just returned 429", async () => {
+    clearModelCooldown()
+    const rounds: string[][] = [[]]
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const model = String(input).split("/models/")[1]?.split(":")[0] ?? ""
+      rounds[rounds.length - 1].push(model)
+      if (model === "gemini-3.5-flash-lite") {
+        return new Response(JSON.stringify({ error: { message: "Resource exhausted" } }), {
+          status: 429,
+          headers: { "retry-after": "60" },
+        })
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "{\"ok\":true}" }] } }] }))
+    }) as typeof fetch
+    const env = { GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" }
+    const args = { system: "test", history: [], user: "test", schema: { type: "OBJECT" }, temperature: 0, maxOutputTokens: 32 }
+    try {
+      await callGemini(env, args)
+      rounds.push([])
+      await callGemini(env, args)
+      assert.deepEqual(rounds[0], ["gemini-3.5-flash-lite", "gemini-3.8-flash"])
+      assert.equal(rounds[1].includes("gemini-3.5-flash-lite"), false)
+      assert.equal(rounds[1][0], "gemini-3.8-flash")
+    } finally {
+      globalThis.fetch = original
+      clearModelCooldown()
     }
   })
 

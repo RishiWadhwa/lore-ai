@@ -141,3 +141,62 @@ export async function recordSuccess(env: LimitEnv, now = Date.now(), fetchImpl: 
   const decision = await runLimit(env, "commit", now, fetchImpl)
   if (!decision.ok) console.error("Request count was not saved")
 }
+
+const COOL_MIN_SECONDS = 60
+const COOL_MAX_SECONDS = 15 * 60
+const coolingUntil = new Map<string, number>()
+
+export function clearModelCooldown() {
+  coolingUntil.clear()
+}
+
+export function cooldownSeconds(retryAfter: number | undefined, detail: string): number {
+  const daily = /per day|daily quota|quota exceeded/i.test(detail)
+  const header = Number.isFinite(retryAfter) && (retryAfter ?? 0) > 0 ? Math.ceil(retryAfter ?? 0) : 0
+  const seconds = header || (daily ? COOL_MAX_SECONDS : COOL_MIN_SECONDS)
+  return Math.min(COOL_MAX_SECONDS, Math.max(COOL_MIN_SECONDS, seconds))
+}
+
+function coolKey(model: string): string {
+  return `cool:${model}`
+}
+
+async function redisResult(env: LimitEnv, command: unknown[], fetchImpl: typeof fetch): Promise<unknown> {
+  if (!configured(env)) return null
+  const url = env.UPSTASH_REDIS_REST_URL!.trim().replace(/\/$/, "")
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.UPSTASH_REDIS_REST_TOKEN!.trim()}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(command),
+  })
+  const data = (await response.json().catch(() => ({}))) as { result?: unknown; error?: string }
+  if (!response.ok || data.error) return null
+  return data.result ?? null
+}
+
+export async function modelCoolingDown(env: LimitEnv, model: string, now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const until = coolingUntil.get(model) ?? 0
+  if (until > now) return true
+  if (until) coolingUntil.delete(model)
+  try {
+    const parked = await redisResult(env, ["GET", coolKey(model)], fetchImpl)
+    if (parked !== "1") return false
+    coolingUntil.set(model, now + COOL_MIN_SECONDS * 1000)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function sidelineModel(env: LimitEnv, model: string, seconds: number, now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<void> {
+  const ttl = Math.min(COOL_MAX_SECONDS, Math.max(COOL_MIN_SECONDS, Math.ceil(seconds)))
+  coolingUntil.set(model, now + ttl * 1000)
+  try {
+    await redisResult(env, ["SET", coolKey(model), "1", "EX", ttl], fetchImpl)
+  } catch {
+    console.error("Model cooldown was not saved")
+  }
+}
