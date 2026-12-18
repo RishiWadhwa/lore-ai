@@ -129,7 +129,7 @@ describe("mock teach", () => {
         },
       )
       assert.equal(result.status, 429)
-      assert.deepEqual(modes, ["check"])
+      assert.deepEqual(modes, ["check", "check"])
     } finally {
       globalThis.fetch = original
     }
@@ -137,25 +137,28 @@ describe("mock teach", () => {
 })
 
 describe("free model fallback", () => {
-  it("starts with the configured free model and stops at three", () => {
+  it("starts with the configured free model and tries all four", () => {
     assert.deepEqual(modelsForRequest("gemini-3.5-flash-lite"), [
       "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite",
       "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
     ])
     assert.deepEqual(modelsForRequest("gemini-4-hydrogen"), [
       "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
       "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite",
     ])
     assert.deepEqual(modelsForRequest("gemini-4-carbon"), [
-      "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite",
       "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite",
     ])
   })
 
-  it("tries the next free model on a rate limit and stops after three", async () => {
+  it("tries every free model on a rate limit and then stops", async () => {
     const calls: string[] = []
     const original = globalThis.fetch
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -182,8 +185,47 @@ describe("free model fallback", () => {
       assert.equal(result.body.error, ALL_BUSY)
       assert.deepEqual(
         calls.map((url) => url.split("/models/")[1]?.split(":")[0]),
-        ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen"],
+        ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"],
       )
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it("does not call a model when the network is already at its cap", async () => {
+    const calls: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.includes("upstash.io")) return new Response(JSON.stringify({ result: "day" }))
+      return new Response("model should not be called", { status: 500 })
+    }) as typeof fetch
+    try {
+      const result = await handleGenerate(
+        {
+          task: "teach",
+          question: "How do FCFS and RR differ?",
+          profile,
+          domainKey: "gaming:cod",
+          analogyCount: 3,
+          plainCount: 3,
+          skill: "shaky",
+          style: "story",
+          rung: 2,
+          concepts: ["demand paging"],
+        },
+        {
+          GEMINI_API_KEY: "test-key",
+          GEMINI_MODEL: "gemini-3.5-flash-lite",
+          UPSTASH_REDIS_REST_URL: "https://example.upstash.io",
+          UPSTASH_REDIS_REST_TOKEN: "token",
+          IP_HASH_SALT: "salt",
+          CLIENT_IP: "203.0.113.10",
+        },
+      )
+      assert.equal(result.status, 429)
+      assert.equal(calls.some((url) => url.includes("generativelanguage.googleapis.com")), false)
     } finally {
       globalThis.fetch = original
     }

@@ -19,14 +19,13 @@ export type GenerateResult = {
 
 type HistoryTurn = { role: "user" | "model"; text: string }
 
-const FREE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen"]
-const DEFAULT_MODEL = FREE_MODELS[0]
+const FREE_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+const DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 export function modelsForRequest(configured: string | undefined): string[] {
   const preferred = (configured || DEFAULT_MODEL).trim()
   const rest = FREE_MODELS.filter((model) => model !== preferred)
-  const ordered = FREE_MODELS.includes(preferred) ? [preferred, ...rest] : [...FREE_MODELS]
-  return ordered.slice(0, 3)
+  return FREE_MODELS.includes(preferred) ? [preferred, ...rest] : [...FREE_MODELS]
 }
 
 export async function handleGenerate(body: unknown, env: Env): Promise<GenerateResult> {
@@ -36,8 +35,9 @@ export async function handleGenerate(body: unknown, env: Env): Promise<GenerateR
     if (result.status < 400 && !result.body.error && Object.keys(result.body).length > 0) await recordSuccess(env)
     return result
   } catch (error) {
-    const coded = error as Error & { code?: string }
+    const coded = error as Error & { code?: string; status?: number }
     logInternal(coded.message || "generate failed")
+    if (coded.code === "capped") return fail(coded.status ?? 429, coded.message)
     if (coded.code === "rate") return fail(429, ALL_BUSY)
     const status = coded.code === "upstream" ? 502 : 500
     return fail(status, BUSY)
@@ -483,6 +483,10 @@ export async function callGemini(env: Env, args: GeminiArgs): Promise<string> {
   const key = env.GEMINI_API_KEY
   if (!key) {
     throw new Error("Add GEMINI_API_KEY to .env and restart the dev server.")
+  }
+  const limited = await reserveRequest(env)
+  if (!limited.ok) {
+    throw Object.assign(new Error(limited.error), { code: "capped", status: limited.status })
   }
   const models = modelsForRequest(env.GEMINI_MODEL)
   let last = rateError()

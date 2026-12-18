@@ -1,5 +1,14 @@
 // Generated from server/http.ts by scripts/bundle-api.mjs.
 
+// shared/usage.ts
+var USAGE_DAY = 20;
+var USAGE_MINUTE = 3;
+var USAGE_WINDOW_MS = 6e4;
+function usageMessage(cap) {
+  if (cap === "day") return "You've hit your limit of the day, please come back tomorrow.";
+  return "You've hit your limit, try again later.";
+}
+
 // shared/errors.ts
 var BUSY = "The model is getting too many requests. Try again later.";
 var ALL_BUSY = "All models are receiving high loads. Try again later.";
@@ -19,7 +28,9 @@ var ALLOWED = /* @__PURE__ */ new Set([
   BUSY,
   ALL_BUSY,
   "A lesson is already being written. Wait for it to finish.",
-  "Too many lessons in a short time. Wait a minute and try again."
+  "Too many lessons in a short time. Wait a minute and try again.",
+  usageMessage("day"),
+  usageMessage("minute")
 ]);
 function shownError(message) {
   const text = (message ?? "").trim();
@@ -477,30 +488,155 @@ function validatePack(entries, cooking) {
   return errors;
 }
 
+// server/ip-limit.ts
+import { createHash } from "node:crypto";
+var DAY_TTL_SECONDS = 24 * 60 * 60;
+var SCRIPT = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local day = ARGV[2]
+local max_day = tonumber(ARGV[3])
+local max_minute = tonumber(ARGV[4])
+local window = tonumber(ARGV[5])
+local mode = ARGV[6]
+local raw = redis.call("GET", key)
+local times = {}
+if raw then
+  local stored_day, rest = string.match(raw, "^(%d%d%d%d%-%d%d%-%d%d)|(.*)$")
+  if stored_day == day and rest then
+    for piece in string.gmatch(rest, "%d+") do
+      times[#times + 1] = tonumber(piece)
+    end
+  end
+end
+if mode == "check" then
+  if #times >= max_day then
+    return "day"
+  end
+  local recent = 0
+  for _, stamp in ipairs(times) do
+    if now - stamp < window then
+      recent = recent + 1
+    end
+  end
+  if recent >= max_minute then
+    return "minute"
+  end
+  return "ok"
+end
+times[#times + 1] = now
+local parts = { day }
+for _, stamp in ipairs(times) do
+  parts[#parts + 1] = string.format("%.0f", stamp)
+end
+redis.call("SET", key, table.concat(parts, "|"), "EX", ${DAY_TTL_SECONDS})
+return "ok"
+`;
+function hashIp(ip, salt) {
+  return createHash("sha256").update(salt).update("\0").update(ip).digest("hex");
+}
+function utcDay(now) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+function clientIp(headers, remote) {
+  const read = (name) => {
+    if (typeof headers.get === "function") {
+      return headers.get(name) ?? "";
+    }
+    const value = headers[name];
+    return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+  };
+  const first = (value) => value.split(",")[0]?.trim() ?? "";
+  return first(read("x-vercel-forwarded-for")) || first(read("x-real-ip")) || first(read("x-forwarded-for")) || remote?.trim() || "local";
+}
+function configured(env) {
+  return Boolean(env.UPSTASH_REDIS_REST_URL?.trim() && env.UPSTASH_REDIS_REST_TOKEN?.trim() && env.IP_HASH_SALT?.trim());
+}
+async function runLimit(env, mode, now, fetchImpl) {
+  if (!configured(env)) {
+    if (mode === "check" && (env.VERCEL || env.VERCEL_ENV)) {
+      console.error("Request limit storage is not configured");
+      return { ok: false, status: 503, error: "The model is getting too many requests. Try again later." };
+    }
+    return { ok: true };
+  }
+  const ip = env.CLIENT_IP?.trim() || "local";
+  const key = `rl:${hashIp(ip, env.IP_HASH_SALT.trim())}`;
+  const url = env.UPSTASH_REDIS_REST_URL.trim().replace(/\/$/, "");
+  try {
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.UPSTASH_REDIS_REST_TOKEN.trim()}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify([
+        "EVAL",
+        SCRIPT,
+        1,
+        key,
+        String(now),
+        utcDay(now),
+        String(USAGE_DAY),
+        String(USAGE_MINUTE),
+        String(USAGE_WINDOW_MS),
+        mode
+      ])
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error) {
+      console.error("Request limit storage failed");
+      return { ok: false, status: 503, error: "The model is getting too many requests. Try again later." };
+    }
+    if (data.result === "ok") return { ok: true };
+    if (data.result === "day" || data.result === "minute") {
+      const cap = data.result;
+      return { ok: false, status: 429, error: usageMessage(cap) };
+    }
+    console.error("Request limit storage returned an unknown result");
+    return { ok: false, status: 503, error: "The model is getting too many requests. Try again later." };
+  } catch {
+    console.error("Request limit storage failed");
+    return { ok: false, status: 503, error: "The model is getting too many requests. Try again later." };
+  }
+}
+function reserveRequest(env, now = Date.now(), fetchImpl = fetch) {
+  return runLimit(env, "check", now, fetchImpl);
+}
+async function recordSuccess(env, now = Date.now(), fetchImpl = fetch) {
+  const decision = await runLimit(env, "commit", now, fetchImpl);
+  if (!decision.ok) console.error("Request count was not saved");
+}
+
 // server/generate.ts
-var FREE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen"];
-var DEFAULT_MODEL = FREE_MODELS[0];
-function modelsForRequest(configured) {
-  const preferred = (configured || DEFAULT_MODEL).trim();
+var FREE_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+var DEFAULT_MODEL = "gemini-3.5-flash-lite";
+function modelsForRequest(configured2) {
+  const preferred = (configured2 || DEFAULT_MODEL).trim();
   const rest = FREE_MODELS.filter((model) => model !== preferred);
-  const ordered = FREE_MODELS.includes(preferred) ? [preferred, ...rest] : [...FREE_MODELS];
-  return ordered.slice(0, 3);
+  return FREE_MODELS.includes(preferred) ? [preferred, ...rest] : [...FREE_MODELS];
 }
 async function handleGenerate(body, env) {
   const task = isRecord(body) ? String(body.task ?? "") : "";
   try {
-    if (task === "teach") return await teach(body, env);
-    if (task === "plan") return await plan(body, env);
-    if (task === "pack") return await pack(body, env);
-    if (task === "reply") return await reply(body, env);
-    return fail(400, BUSY);
+    const result = await runTask(task, body, env);
+    if (result.status < 400 && !result.body.error && Object.keys(result.body).length > 0) await recordSuccess(env);
+    return result;
   } catch (error) {
     const coded = error;
     logInternal(coded.message || "generate failed");
+    if (coded.code === "capped") return fail(coded.status ?? 429, coded.message);
     if (coded.code === "rate") return fail(429, ALL_BUSY);
     const status = coded.code === "upstream" ? 502 : 500;
     return fail(status, BUSY);
   }
+}
+async function runTask(task, body, env) {
+  if (task === "teach") return teach(body, env);
+  if (task === "plan") return plan(body, env);
+  if (task === "pack") return pack(body, env);
+  if (task === "reply") return reply(body, env);
+  return fail(400, BUSY);
 }
 async function teach(body, env) {
   const record = asRecord(body);
@@ -514,6 +650,8 @@ async function teach(body, env) {
   const checks = buildChecks(profile, option, record, question);
   const prompt = lessonPrompt(question, option, checks, record);
   const history = asHistory(record.history);
+  const limited = await withinLimit(env);
+  if (limited) return limited;
   if (env.GEMINI_API_KEY === "mock") {
     return ok({ lesson: mockLesson(checks, question) });
   }
@@ -558,6 +696,8 @@ async function plan(body, env) {
   const bullets = outlineBullets(outline);
   const prompt = planPrompt(course, outline, fieldBrief(asFields(record.fields), `${course}
 ${outline}`, "shaky"));
+  const limited = await withinLimit(env);
+  if (limited) return limited;
   let draft;
   if (env.GEMINI_API_KEY === "mock") {
     draft = mockPlan(course, bullets);
@@ -595,6 +735,8 @@ async function pack(body, env) {
   const world = String(record.world ?? "").slice(0, 80);
   const tag = String(record.tag ?? world).slice(0, 80);
   const cooking = /cook|bak|grill|bbq|bread|coffee|meal|kitchen/i.test(`${world} ${tag}`);
+  const limited = await withinLimit(env);
+  if (limited) return limited;
   if (env.GEMINI_API_KEY === "mock") {
     const entries = mockPack(tag);
     return ok({ entries });
@@ -635,6 +777,8 @@ async function reply(body, env) {
   const question = String(record.question ?? "").slice(0, 2e3);
   const lesson = record.lesson;
   if (!lesson || question.trim().length < 2) return fail(400, "There is no lesson to ask about.");
+  const limited = await withinLimit(env);
+  if (limited) return limited;
   if (env.GEMINI_API_KEY === "mock") {
     return ok({ text: `In ${lesson.domain}, that check is about a line already in the scene. The correct option matches the beat, and the others leave the scene.` });
   }
@@ -886,6 +1030,10 @@ async function callGemini(env, args) {
   if (!key) {
     throw new Error("Add GEMINI_API_KEY to .env and restart the dev server.");
   }
+  const limited = await reserveRequest(env);
+  if (!limited.ok) {
+    throw Object.assign(new Error(limited.error), { code: "capped", status: limited.status });
+  }
   const models = modelsForRequest(env.GEMINI_MODEL);
   let last = rateError();
   for (const model of models) {
@@ -1060,6 +1208,11 @@ function readJson(text) {
   const trimmed = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
   return JSON.parse(trimmed);
 }
+async function withinLimit(env) {
+  const decision = await reserveRequest(env);
+  if (decision.ok) return null;
+  return fail(decision.status, decision.error);
+}
 function ok(body) {
   return { status: 200, body };
 }
@@ -1091,7 +1244,7 @@ var config = { maxDuration: 60 };
 async function POST(request) {
   try {
     const body = await request.json();
-    const result = await handleGenerate(body, process.env);
+    const result = await handleGenerate(body, { ...process.env, CLIENT_IP: clientIp(request.headers) });
     return Response.json(result.body, { status: result.status });
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Lesson failed");
